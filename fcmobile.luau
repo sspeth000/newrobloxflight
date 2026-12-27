@@ -385,6 +385,9 @@ local FlightEnabled = false
 local FlightAttachment
 local FlightVelocity
 local Controls
+local FlightRaycastParams = RaycastParams.new()
+FlightRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
+FlightRaycastParams.RespectCanCollide = true
 
 local OriginalPlatformStand = false
 local OriginalAutoRotate = true
@@ -471,6 +474,9 @@ local function startFlight()
         return
     end
 
+    FlightRaycastParams.FilterDescendantsInstances = { Character }
+    FlightRaycastParams.CollisionGroup = Root.CollisionGroup
+
     if not getControls() then
         warn("Flight Controller: Could not load controls.")
         return
@@ -542,7 +548,7 @@ end)
 -- DRIFT-CORRECTED MOVEMENT
 --==================================================
 
-RunService.PreSimulation:Connect(function()
+RunService.PreSimulation:Connect(function(deltaTime)
 
     if not FlightEnabled then
         return
@@ -577,8 +583,26 @@ RunService.PreSimulation:Connect(function()
         direction = Vector3.zero
     end
 
-    -- Directly assign target velocity.
-    FlightVelocity.VectorVelocity = direction * SPEED
+    local targetVelocity = direction * SPEED
+    local displacement = targetVelocity * deltaTime
+
+    if displacement.Magnitude > 0 then
+        local hit = workspace:Blockcast(
+            Root.CFrame,
+            Root.Size,
+            displacement,
+            FlightRaycastParams
+        )
+
+        if hit then
+            local intoSurface = targetVelocity:Dot(hit.Normal)
+            if intoSurface < 0 then
+                targetVelocity -= hit.Normal * intoSurface
+            end
+        end
+    end
+
+    FlightVelocity.VectorVelocity = targetVelocity
 
     -- Correct accumulated rotational drift.
     Root.AssemblyAngularVelocity = Vector3.zero
